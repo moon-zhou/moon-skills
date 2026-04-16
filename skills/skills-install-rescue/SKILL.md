@@ -1,51 +1,65 @@
 ---
 name: skills-install-rescue
-description: Install Skills globally with a robust timeout-and-fallback workflow. Use whenever the user asks to install a skill with `npx skills add`, mentions clone timeout errors, wants a fast/reliable global install, or asks for a repeatable skills installation playbook.
+description: Use when installing a skill with npx skills add, when skill installation is slow or hangs, when repository clone attempts time out, or when a reliable global skill-install workflow is needed.
 ---
 
 # Skills Install Rescue
 
-Use this workflow to install a skill globally and recover quickly from repository clone timeout failures.
+Install once by remote path, then switch quickly to a local clone if the remote path is slow or times out.
 
-## Goal
-- Install the requested skill globally with a predictable, timeout-aware workflow.
-- Fall back automatically to local clone installation when remote add is slow or unstable.
+## When to Use
+- The user asks to install a skill with `npx skills add`.
+- The install hangs, exceeds a timeout budget, or fails during repository clone.
+- The user wants a repeatable, reliable global install workflow.
+
+## When Not to Use
+- The user is editing a skill already installed locally and does not need global installation.
+- The failure is unrelated to cloning or network delay, such as a malformed skill package.
 
 ## Required Inputs
 - `repo_url`: skill source repository URL (HTTPS, SSH, or local path)
 - `skill_name`: target skill to install
 
-## Output
-- Global installation completed, or
-- Clear failure reason with actionable next step.
+## Success Criteria
+- The skill is installed under `~/.agents/skills/<skill_name>`.
+- Report whether direct install or fallback succeeded.
+- If installation fails, report the failing command, key error, and next action.
 
 ## Workflow
-1. Build the primary command:
+1. Run the direct install once with a 30 second timeout:
 `npx skills add <repo_url> --skill <skill_name> -g -y`
 
-2. Execute with a 30s timeout budget for this first attempt.
-If install succeeds, stop.
+2. Stop if it succeeds.
 
-3. If output contains clone timeout signals (for example `Failed to clone repository`, `Clone timed out`, or command exceeded 30s), run fallback.
+3. Switch to fallback on any of these signals:
+- `Failed to clone repository`
+- `Clone timed out`
+- command exceeded 30 seconds
+- install hangs with no useful progress
 
-4. Fallback: clone source locally, then install from local path.
+4. Fallback to local clone install:
 - `tmp_dir="/tmp/skills-src-$(date +%s)"`
 - `rm -rf "$tmp_dir"`
 - `git clone --depth 1 <repo_url> "$tmp_dir"`
 - `npx skills add "$tmp_dir" --skill <skill_name> -g -y`
 
-5. Verify install:
-- Check expected directory exists: `~/.agents/skills/<skill_name>`
-- Optionally show folder summary to confirm install contents.
+5. Verify the install:
+- `test -d ~/.agents/skills/<skill_name>`
+- Optionally list the installed folder.
 
-6. Report final status:
-- Success: include installed path and command used.
-- Failure: include exact failing command, key error line, and next action.
+6. Report the result with the installed path or the failure details.
 
 ## Error Handling
-- If local clone fails: report network/auth issue and suggest checking GitHub connectivity and credentials.
-- If local install fails: surface exact CLI error and suggest rerun with same local path for debugging.
-- Never stop after first timeout; always try local-clone fallback before concluding failure.
+- If the direct install times out, do not retry the same remote install path repeatedly; switch to local clone fallback.
+- If local clone fails, report a likely network or credential problem.
+- If local install fails, surface the exact CLI error and suggest rerunning against the same local path for debugging.
+- Do not claim success before verifying the installed directory exists.
+
+## Common Mistakes
+- Stopping after the first timeout instead of switching strategies.
+- Reporting success from command output alone without checking `~/.agents/skills/<skill_name>`.
+- Repeating the same slow remote install instead of using the local clone path.
+- Treating package-structure errors as clone-timeout problems.
 
 ## Command Template
 ```bash
@@ -67,8 +81,8 @@ Input:
 - `repo_url=https://github.com/anthropics/skills`
 - `skill_name=skill-creator`
 
-Expected sequence:
-1. Try direct global install with 30s timeout.
+Expected behavior:
+1. Try the direct global install once.
 2. On timeout, clone to `/tmp/...`.
-3. Install from local path globally.
-4. Confirm `~/.agents/skills/skill-creator` exists.
+3. Install from the local clone.
+4. Verify `~/.agents/skills/skill-creator` exists.
